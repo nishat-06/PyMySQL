@@ -397,23 +397,33 @@ class Connection:
         # doesn't pass the verification.
         ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
 
-        ctx.check_hostname = not hasnoca and sslp.get("check_hostname", True)
         verify_mode_value = sslp.get("verify_mode")
         if verify_mode_value is None:
-            ctx.verify_mode = ssl.CERT_NONE if hasnoca else ssl.CERT_REQUIRED
+            verify_mode = ssl.CERT_NONE if hasnoca else ssl.CERT_REQUIRED
         elif isinstance(verify_mode_value, bool):
-            ctx.verify_mode = ssl.CERT_REQUIRED if verify_mode_value else ssl.CERT_NONE
+            verify_mode = ssl.CERT_REQUIRED if verify_mode_value else ssl.CERT_NONE
         else:
             if isinstance(verify_mode_value, str):
                 verify_mode_value = verify_mode_value.lower()
             if verify_mode_value in ("none", "0", "false", "no"):
-                ctx.verify_mode = ssl.CERT_NONE
+                verify_mode = ssl.CERT_NONE
             elif verify_mode_value == "optional":
-                ctx.verify_mode = ssl.CERT_OPTIONAL
+                verify_mode = ssl.CERT_OPTIONAL
             elif verify_mode_value in ("required", "1", "true", "yes"):
-                ctx.verify_mode = ssl.CERT_REQUIRED
+                verify_mode = ssl.CERT_REQUIRED
             else:
-                ctx.verify_mode = ssl.CERT_NONE if hasnoca else ssl.CERT_REQUIRED
+                verify_mode = ssl.CERT_NONE if hasnoca else ssl.CERT_REQUIRED
+
+        # An explicit check_hostname request needs a verified certificate chain,
+        # but not a user supplied CA: the default trust store is used when
+        # neither ca nor capath is given.
+        check_hostname = verify_mode != ssl.CERT_NONE and sslp.get(
+            "check_hostname", not hasnoca
+        )
+        # ssl refuses CERT_NONE while check_hostname is on, so clear it first.
+        ctx.check_hostname = False
+        ctx.verify_mode = verify_mode
+        ctx.check_hostname = check_hostname
         if "cert" in sslp:
             ctx.load_cert_chain(
                 sslp["cert"], keyfile=sslp.get("key"), password=sslp.get("password")

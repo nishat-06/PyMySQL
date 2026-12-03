@@ -757,6 +757,25 @@ class TestConnection(base.PyMySQLTestCase):
             )
             dummy_ssl_context.set_ciphers.assert_not_called()
 
+        # ssl_verify_identity must check the hostname with or without a CA of
+        # our own: without one the default trust store is used.
+        for ssl_ca in ("ca", None):
+            dummy_ssl_context = mock.Mock(options=0, verify_flags=0)
+            with mock.patch(
+                "pymysql.connections.ssl.create_default_context",
+                new=mock.Mock(return_value=dummy_ssl_context),
+            ) as create_default_context:
+                pymysql.connect(
+                    ssl_ca=ssl_ca,
+                    ssl_verify_identity=True,
+                    defer_connect=True,
+                )
+                assert create_default_context.called
+                assert dummy_ssl_context.check_hostname, ssl_ca
+                assert dummy_ssl_context.verify_mode == ssl.CERT_REQUIRED, ssl_ca
+                dummy_ssl_context.load_cert_chain.assert_not_called()
+                dummy_ssl_context.set_ciphers.assert_not_called()
+
         dummy_ssl_context = mock.Mock(options=0, verify_flags=0)
         with mock.patch(
             "pymysql.connections.ssl.create_default_context",
