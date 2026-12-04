@@ -6,7 +6,7 @@ from unittest import mock
 import pytest
 
 import pymysql
-from pymysql.constants import CLIENT
+from pymysql.constants import CLIENT, SERVER_STATUS
 from pymysql.tests import base
 
 
@@ -914,6 +914,34 @@ class TestEscape(base.PyMySQLTestCase):
         else:
             cur.execute("SET sql_mode='NO_BACKSLASH_ESCAPES,NO_AUTO_CREATE_USER'")
         self.assertEqual(con.escape("foo'bar"), "'foo''bar'")
+
+    def test_escape_string_yen_sign(self):
+        # Python's sjis and ujis codecs encode U+00A5 (YEN SIGN) to the same
+        # byte 0x5c as a backslash, and MySQL reads 0x5c in those charsets as
+        # a reverse solidus, so a yen sign must be escaped like a backslash.
+        payload = "\u00a5' OR 1=1 -- "
+        for charset in ("sjis", "ujis"):
+            with self.subTest(charset=charset):
+                con = pymysql.connect(charset=charset, defer_connect=True)
+                # not connected yet: assume the default sql_mode
+                con.server_status = 0
+                # 27 5c 5c 5c 27: an escaped backslash, then an escaped quote
+                self.assertEqual(
+                    con.escape(payload).encode(con.encoding),
+                    b"'\\\\\\' OR 1=1 -- '",
+                )
+                self.assertEqual(
+                    con.escape(payload).encode(con.encoding),
+                    con.escape("\\' OR 1=1 -- ").encode(con.encoding),
+                )
+
+                # a backslash is not special under NO_BACKSLASH_ESCAPES, so
+                # neither is the yen sign
+                con.server_status = SERVER_STATUS.SERVER_STATUS_NO_BACKSLASH_ESCAPES
+                self.assertEqual(
+                    con.escape(payload).encode(con.encoding),
+                    b"'\\'' OR 1=1 -- '",
+                )
 
     def test_escape_sequence(self):
         con = self.connect()

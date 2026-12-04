@@ -66,6 +66,20 @@ DEFAULT_CHARSET = "utf8mb4"
 
 MAX_PACKET_LEN = 2**24 - 1
 
+# Python's sjis and ujis codecs encode U+00A5 (YEN SIGN) to the same single
+# byte 0x5c as U+005C, and in MySQL "5C is always the reverse solidus":
+# https://dev.mysql.com/doc/refman/8.4/en/faqs-cjk.html
+# So with those charsets the yen sign reaches the server as an escape
+# character and has to be escaped like a backslash.
+_YEN_SIGN = "\u00a5"
+
+
+def _yen_sign_is_backslash(encoding):
+    try:
+        return _YEN_SIGN.encode(encoding) == b"\\"
+    except (LookupError, UnicodeError):
+        return False
+
 
 def _pack_int24(n):
     return struct.pack("<I", n)[:3]
@@ -173,6 +187,7 @@ class Connection:
     _auth_plugin_name = ""
     _closed = False
     _secure = False
+    _escape_yen_sign = False
 
     def __init__(
         self,
@@ -335,6 +350,7 @@ class Connection:
         self.use_unicode = use_unicode
 
         self.encoding = charset_by_name(self.charset).encoding
+        self._escape_yen_sign = _yen_sign_is_backslash(self.encoding)
 
         client_flag |= CLIENT.CAPABILITIES
         if self.db:
@@ -567,6 +583,8 @@ class Connection:
     def _escape_string(self, s: str):
         if self.server_status & SERVER_STATUS.SERVER_STATUS_NO_BACKSLASH_ESCAPES:
             return s.replace("'", "''")  # Escape only single quote. Use '' quote
+        if self._escape_yen_sign:
+            s = s.replace(_YEN_SIGN, _YEN_SIGN * 2)
         return converters.escape_string(s)
 
     def cursor(self, cursor=None):
@@ -668,6 +686,7 @@ class Connection:
         self._read_packet()
         self.charset = charset
         self.encoding = encoding
+        self._escape_yen_sign = _yen_sign_is_backslash(encoding)
         self.collation = collation
 
     def connect(self, sock=None):
