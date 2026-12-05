@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import re
 import socket
 import struct
 import sys
@@ -63,6 +64,10 @@ TEXT_TYPES = {
 
 
 DEFAULT_CHARSET = "utf8mb4"
+
+# Collation names are plain identifiers: MySQL and MariaDB only use ASCII
+# letters, digits and underscores for them.
+_COLLATION_RE = re.compile(r"\w+", re.ASCII)
 
 MAX_PACKET_LEN = 2**24 - 1
 
@@ -661,6 +666,10 @@ class Connection:
         encoding = charset_by_name(charset).encoding
 
         if collation:
+            # COLLATE takes a collation name, not a value, so it is validated
+            # rather than escaped.
+            if not isinstance(collation, str) or not _COLLATION_RE.fullmatch(collation):
+                raise ValueError(f"invalid collation name: {collation!r}")
             query = f"SET NAMES {charset} COLLATE {collation}"
         else:
             query = f"SET NAMES {charset}"

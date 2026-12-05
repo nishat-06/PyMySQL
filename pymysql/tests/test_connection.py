@@ -6,7 +6,7 @@ from unittest import mock
 import pytest
 
 import pymysql
-from pymysql.constants import CLIENT
+from pymysql.constants import CLIENT, COMMAND
 from pymysql.tests import base
 
 
@@ -457,6 +457,27 @@ class TestConnection(base.PyMySQLTestCase):
         cur.execute("SELECT @@character_set_connection, @@collation_connection")
         self.assertEqual(cur.fetchone(), ("utf8mb4", "utf8mb4_general_ci"))
         self.assertEqual(con.encoding, "utf8")
+
+    def test_set_character_set_collation(self):
+        """A collation name must be an identifier, not arbitrary SQL."""
+        con = pymysql.connect(defer_connect=True)
+
+        for collation in (
+            "utf8mb4_bin, @@SESSION.foreign_key_checks=0",
+            "utf8mb4_bin, @leak=(SELECT SLEEP(5))",
+            "utf8mb4_bin'",
+        ):
+            with pytest.raises(ValueError, match="invalid collation name"):
+                con.set_character_set("utf8mb4", collation)
+
+        with (
+            mock.patch.object(con, "_execute_command") as execute_command,
+            mock.patch.object(con, "_read_packet"),
+        ):
+            con.set_character_set("utf8mb4", "utf8mb4_general_ci")
+        execute_command.assert_called_once_with(
+            COMMAND.COM_QUERY, "SET NAMES utf8mb4 COLLATE utf8mb4_general_ci"
+        )
 
     def test_largedata(self):
         """Large query and response (>=16MB)"""
